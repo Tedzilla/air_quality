@@ -1,8 +1,10 @@
 .git
+.claude
 data
 tmp
+vendor
 README.md
 LICENSE
 *.sqlite
-*.sqlite-journal
+*.sqlite-*
 .env

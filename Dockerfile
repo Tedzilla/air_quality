@@ -1,4 +1,4 @@
-FROM php:8.3-cli-bookworm
+FROM php:8.3-cli-bookworm AS base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip libzip-dev sqlite3 ca-certificates curl \
@@ -12,12 +12,22 @@ RUN curl -fsSL "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VER
     && rm /tmp/duckdb.zip
 
 WORKDIR /app
-COPY . /app
-RUN chmod +x /app/docker/entrypoint.sh
-
 ENV DATA_DIR=/var/lib/air_quality \
     DUCKDB_BIN=/usr/local/bin/duckdb \
     APP_PORT=8080
+
+# Test image: the app plus PHPUnit. Run with `docker compose run --rm test`.
+FROM base AS test
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY composer.json composer.lock /app/
+RUN composer install --no-interaction --no-progress --prefer-dist
+COPY . /app
+CMD ["vendor/bin/phpunit"]
+
+# Runtime image (default target): no Composer, no dev dependencies.
+FROM base AS app
+COPY . /app
+RUN chmod +x /app/docker/entrypoint.sh
 
 VOLUME ["/var/lib/air_quality"]
 EXPOSE 8080

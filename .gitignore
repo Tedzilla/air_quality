@@ -9,3 +9,7 @@
 
 # Secrets
 .env
+
+# Composer
+/vendor/
+.phpunit.cache/

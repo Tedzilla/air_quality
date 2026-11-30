@@ -110,6 +110,25 @@ On official data Burgas is close to Varna, the cleanest reference city, and not 
 
 **Limitations:** a city's PM10 average mixes stations of different types. For example, the two Burgas stations average about 13 and 27.5 µg/m³ over six months. A city with more traffic or industrial stations can look worse than one measured only at background sites.
 
+## Tests
+
+```bash
+docker compose run --rm test
+```
+
+This builds a separate `test` image (the app plus PHPUnit) and runs the whole suite in about 3 seconds. No network access is needed: external sources are replaced by fakes. Add `vendor/bin/phpunit --testdox` at the end to list the tests by name.
+
+**Unit** (`tests/Unit`, real SQLite in a temporary directory):
+- **Date validation:** missing, malformed and impossible dates, reversed periods, future dates, periods outside the stored history, an empty database.
+- **Ranking:** order by average, averaging over all stations, source precedence per hour (a fallback only fills gaps and is never double counted), the confidence rule, low-cost cities not being named cleanest, excluded samples, coverage, unavailable cities, the PM10 ranking.
+- **Outlier filter:** what is and is not excluded, re-evaluation on every run, isolation between sources.
+- **Coverage:** covered hours per source, longest gap.
+
+**Integration** (`tests/Integration`):
+- **API:** the real app in PHP's built-in server: `200` for a valid ranking, `400` with a message for each kind of bad request, `404` for unknown paths, `/api/status` and the HTML page.
+- **Ingest resilience:** EEA replaced by a local fake server that returns HTTP 500, a non-zip body or nothing at all. Stored data must survive and the app must keep answering. Also covered: a fallback with one failing sensor, a fallback that cannot list sensors, fallbacks skipped when EEA coverage is complete, a successful EEA download of PM2.5 and PM10, and refusing a second ingest while one is running.
+- **Parquet reading:** DuckDB keeps only valid (flags 1–3), non-negative hourly values.
+
 ## Layout
 
 ```
@@ -117,4 +136,5 @@ bin/ingest.php      download EEA (+ OpenAQ / sensor.community fallbacks) → SQL
 bin/scheduler.php   refresh every 6 hours
 public/index.php    web UI + JSON API
 src/                application code
+tests/              PHPUnit tests (Unit, Integration, Support = fakes and helpers)
 ```
