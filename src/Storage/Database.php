@@ -52,6 +52,19 @@ final class Database
             CREATE INDEX IF NOT EXISTS idx_measurements_city_time
                 ON measurements (city_id, observed_at);
 
+            -- PM10 from EEA reference monitors only. Kept apart from PM2.5 so the PM2.5 source
+            -- precedence, coverage and outlier logic stay untouched.
+            CREATE TABLE IF NOT EXISTS pm10_measurements (
+                sampling_point TEXT NOT NULL,
+                city_id INTEGER NOT NULL,
+                observed_at TEXT NOT NULL,
+                pm10 REAL NOT NULL,
+                PRIMARY KEY (sampling_point, observed_at)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_pm10_city_time
+                ON pm10_measurements (city_id, observed_at);
+
             CREATE TABLE IF NOT EXISTS meta (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -318,10 +331,84 @@ final class Database
         return $count;
     }
 
+    /**
+     * @param list<array{sampling_point: string, observed_at: string, pm10: float}> $rows
+     */
+    public function upsertPm10(int $cityId, array $rows): int
+    {
+        if ($rows === []) {
+            return 0;
+        }
+
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO pm10_measurements (sampling_point, city_id, observed_at, pm10)
+             VALUES (:sp, :city, :at, :pm10)
+             ON CONFLICT(sampling_point, observed_at) DO UPDATE SET
+                pm10 = excluded.pm10,
+                city_id = excluded.city_id'
+        );
+
+        $this->pdo->beginTransaction();
+        try {
+            foreach ($rows as $row) {
+                $stmt->execute([
+                    'sp' => $row['sampling_point'],
+                    'city' => $cityId,
+                    'at' => $row['observed_at'],
+                    'pm10' => $row['pm10'],
+                ]);
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+
+        return count($rows);
+    }
+
+    /**
+     * City averages of PM10 over every hourly sample in [$from, $toExclusive), lowest first.
+     * All PM10 comes from EEA reference monitors, so no source precedence is needed.
+     *
+     * @return list<array{city: string, average_pm10: float, sample_count: int, station_count: int, hours_covered: int}>
+     */
+    public function pm10Ranking(string $from, string $toExclusive): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT c.name AS city,
+                    AVG(p.pm10) AS average_pm10,
+                    COUNT(*) AS sample_count,
+                    COUNT(DISTINCT p.sampling_point) AS station_count,
+                    COUNT(DISTINCT p.observed_at) AS hours_covered
+             FROM pm10_measurements p
+             JOIN cities c ON c.id = p.city_id
+             WHERE p.observed_at >= :from AND p.observed_at < :to
+             GROUP BY c.id, c.name
+             ORDER BY average_pm10 ASC, c.name ASC'
+        );
+        $stmt->execute(['from' => $from, 'to' => $toExclusive]);
+
+        $rows = [];
+        foreach ($stmt as $row) {
+            $rows[] = [
+                'city' => $row['city'],
+                'average_pm10' => round((float) $row['average_pm10'], 2),
+                'sample_count' => (int) $row['sample_count'],
+                'station_count' => (int) $row['station_count'],
+                'hours_covered' => (int) $row['hours_covered'],
+            ];
+        }
+
+        return $rows;
+    }
+
     public function pruneOlderThan(string $fromInclusive): void
     {
-        $stmt = $this->pdo->prepare('DELETE FROM measurements WHERE observed_at < :from');
-        $stmt->execute(['from' => $fromInclusive]);
+        foreach (['measurements', 'pm10_measurements'] as $table) {
+            $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE observed_at < :from');
+            $stmt->execute(['from' => $fromInclusive]);
+        }
     }
 
     public function dataWindow(): ?array

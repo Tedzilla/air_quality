@@ -2,6 +2,8 @@
 
 A small PHP web service and UI that answers: **which Bulgarian city had the cleanest air over a given period?** It ranks Sofia, Plovdiv, Varna, Burgas and Ruse by average PM2.5 (µg/m³), using real hourly measurements stored locally.
 
+Official PM2.5 monitors exist only in Sofia, Varna and Ruse. The app therefore also ranks all five cities by **PM10**, which official monitors measure in every city. See [PM10: comparing all five cities on official data](#pm10-comparing-all-five-cities-on-official-data).
+
 ## Run
 
 ```bash
@@ -22,7 +24,7 @@ Without it OpenAQ is skipped.
 
 User requests only read the local SQLite database; they never call a third party.
 
-- `GET /api/ranking?from=YYYY-MM-DD&to=YYYY-MM-DD` — cleanest city, ranking, coverage and confidence per city
+- `GET /api/ranking?from=YYYY-MM-DD&to=YYYY-MM-DD` — cleanest city by PM2.5, ranking, coverage and confidence per city, and a `pm10` block with the PM10 ranking of all cities
 - `GET /api/status` — stored data window, sources and last download
 
 ```bash
@@ -46,6 +48,8 @@ Invalid dates, `from` after `to`, future dates and periods outside the stored wi
 
 EEA currently has no hourly PM2.5 for Plovdiv and Burgas, which is why the fallback sources exist.
 
+PM10 is downloaded from EEA only, for all five cities, and stored in its own table (`pm10_measurements`). It does not use fallbacks or the PM2.5 source precedence.
+
 ## Low-cost sensors and why Plovdiv and Burgas are ranked separately
 
 Plovdiv and Burgas are measured only by **low-cost sensors**, while Sofia, Varna and Ruse have official reference monitors. The two kinds of data are not directly comparable.
@@ -68,9 +72,43 @@ Plovdiv and Burgas are measured only by **low-cost sensors**, while Sofia, Varna
 2. **Confidence.** Each station is graded `reference` (EEA, and OpenAQ locations flagged as monitors) or `low_cost` (senstate, sensor.community). A city has `high` confidence when at least 75% of its covered hours come from reference monitors, `low` otherwise.
 3. **Separate ranking.** `cleanest` is chosen only among high-confidence cities. Low-confidence cities are still listed in `ranking` after them, and the UI shows them in a separate "lower confidence" table. If no city has reference data for the period, `cleanest` falls back to the low-confidence cities and is marked as such.
 
-**Trade-off:** all five cities are shown, but Plovdiv and Burgas cannot win against cities with official data. The alternative, a correction factor for low-cost sensors, would need co-located reference data to calibrate against, which these cities don't have.
+**Trade-off:** all five cities are shown, but Plovdiv and Burgas cannot win the PM2.5 ranking against cities with official data. The alternative, a correction factor for low-cost sensors, would need co-located reference data to calibrate against, which these cities don't have. The PM10 ranking below fills that gap.
 
 **Known limitation:** the outlier filter catches only values that are too high. One Burgas sensor (#53351) reads a constant ~1.7 µg/m³ and is not removed. It does not affect `cleanest`, because Burgas is in the low-confidence group.
+
+## PM10: comparing all five cities on official data
+
+**Why PM10.** I looked for official PM2.5 data for Plovdiv and Burgas and found none:
+
+- The EEA up-to-date dataset has only **4 PM2.5 stations in all of Bulgaria**: two in Sofia, one in Varna and one in Ruse. EEA receives this data from the Bulgarian Executive Environment Agency, so the national network has no other PM2.5 monitors to offer.
+- The EEA verified dataset (E1a) has no PM2.5 for Plovdiv or Burgas since 2023.
+- Other aggregators (e.g. WAQI) only republish low-cost or the same official data, mostly without history.
+
+Both cities do have **two official PM10 monitors each, with about 98% hourly coverage**. PM10 is all particles up to 10 µm, so it includes PM2.5 plus coarser dust. It is not the same measure, but it is real, official and available for every city.
+
+**Why not estimate PM2.5 from PM10.** I compared both at the stations that measure both (May–November 2026):
+
+| Station | PM2.5 / PM10 ratio | Hourly correlation |
+|---|---|---|
+| Ruse | 0.54 | 0.58 |
+| Sofia (BG0050A) | 0.36 | 0.63 |
+| Varna | 0.49 | 0.56 |
+
+The ratio differs between stations (0.36–0.54) and between months (0.27–0.66). An estimated PM2.5 would carry an error of roughly ±30%, more than the differences between the cities. It would also no longer be a real measurement. So PM10 is shown as its own ranking, not converted.
+
+**What it shows:**
+
+| Period | PM10, cleanest → dirtiest (µg/m³) |
+|---|---|
+| June 2026 | Burgas 18.3, Varna 20.6, Plovdiv 21.1, Sofia 22.8, Ruse 24.0 |
+| August 2026 | Burgas 19.1, Varna 19.2, Plovdiv 21.1, Ruse 21.9, Sofia 24.1 |
+| November 2026 | Varna 16.4, Ruse 20.6, Sofia 21.9, Burgas 23.7, Plovdiv 29.1 |
+
+On official data Burgas is close to Varna, the cleanest reference city, and not 2–3 times cleaner as its low-cost PM2.5 sensors suggest. In November it is in fourth place while its low-cost sensors still read ~3.4 µg/m³. This confirms the decision to keep low-cost PM2.5 out of the main ranking.
+
+**How it is shown.** The API returns PM10 in a separate `pm10` block. The UI shows it as a third table, "All five cities on official monitors: PM10", below the PM2.5 results, and explains on the page what is compared and why. The PM2.5 answer stays the main result, because PM2.5 is what the assignment asks for and is the more health-relevant measure.
+
+**Limitations:** a city's PM10 average mixes stations of different types. For example, the two Burgas stations average about 13 and 27.5 µg/m³ over six months. A city with more traffic or industrial stations can look worse than one measured only at background sites.
 
 ## Layout
 

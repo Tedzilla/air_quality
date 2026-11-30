@@ -93,6 +93,16 @@
         }
         .table-wrap { overflow-x: auto; margin-bottom: 1rem; }
         h3 { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
+        .about {
+            background: var(--card);
+            border: 1px solid var(--line);
+            padding: 0.75rem 1rem;
+            margin: -1rem 0 1.5rem;
+            line-height: 1.45;
+        }
+        .about summary { cursor: pointer; font-weight: 600; }
+        .about ul { margin: 0.6rem 0 0; padding-left: 1.2rem; }
+        .about li { margin-bottom: 0.4rem; }
         @media (max-width: 640px) {
             form { grid-template-columns: 1fr; }
         }
@@ -102,10 +112,25 @@
 <main>
     <h1>Cleanest air, by city</h1>
     <p class="lede">
-        Average PM2.5 (µg/m³) for Sofia, Plovdiv, Varna, Burgas and Ruse.
-        Data is downloaded from the European Environment Agency and stored locally.
-        Where EEA data is incomplete, missing hours are filled from OpenAQ, then from sensor.community.
+        Pick a period to rank Sofia, Plovdiv, Varna, Burgas and Ruse by average fine particulate matter
+        (PM2.5, µg/m³). Measurements are downloaded regularly and stored locally.
     </p>
+
+    <details class="about">
+        <summary>What is compared, and why</summary>
+        <ul>
+            <li><strong>PM2.5 is the main measure.</strong> Official (reference) PM2.5 monitors exist only in
+                Sofia, Varna and Ruse. Their data comes from the European Environment Agency (EEA).</li>
+            <li><strong>Plovdiv and Burgas have no official PM2.5 monitor.</strong> Their PM2.5 comes from
+                low-cost sensors (OpenAQ, sensor.community). These read noticeably lower than official
+                monitors, in Burgas roughly 2–3 times lower. So only Sofia, Varna and Ruse can be named the
+                cleanest city, and Plovdiv and Burgas are shown in a separate table.</li>
+            <li><strong>PM10 is measured by official monitors in all five cities.</strong> PM10 includes
+                PM2.5 plus coarser dust, so its values are higher. The PM10 ranking is the fair comparison of
+                all five cities on official data.</li>
+            <li>Averages use every valid hourly measurement in the period. Dates are in UTC.</li>
+        </ul>
+    </details>
 
     <form id="query-form">
         <div>
@@ -207,10 +232,47 @@ function render(data) {
         ${high.length ? `<h3>Reference monitors</h3>${table(high, 1)}` : ''}
         ${low.length ? `
             <h3>Low-cost sensors only <span class="tag warn">lower confidence</span></h3>
-            <p class="muted small">No reference monitor data for these cities, so they are shown separately and not ranked against the cities above.
-            Low-cost sensors (senstate, SDS011) are uncalibrated and often read lower or higher than reference stations, especially in humid weather.</p>
+            <p class="muted small">These cities have no official PM2.5 monitor, only low-cost sensors (senstate, SDS011).
+            These sensors are uncalibrated and read noticeably lower than official monitors, so the values are not comparable with the table above.
+            For a comparison of all five cities on official data, see the PM10 ranking below.</p>
             ${table(low, high.length ? null : 1)}` : ''}
         ${missing ? `<p class="muted" style="margin-top:1rem">Not ranked</p><ul>${missing}</ul>` : ''}
+        ${renderPm10(data.pm10)}
+    `;
+}
+
+function renderPm10(pm10) {
+    if (!pm10 || !pm10.ranking.length) {
+        return '';
+    }
+    const rows = pm10.ranking.map((r, i) => `
+        <tr>
+            <td>${i + 1}</td>
+            <td>${escapeHtml(r.city)}</td>
+            <td>${r.average_pm10.toFixed(2)}</td>
+            <td class="${r.coverage.complete ? '' : 'warn'}">
+                ${r.coverage.percent.toFixed(1)}%${r.coverage.complete ? '' : ' ⚠'}
+                <div class="muted small">${r.coverage.hours_covered} / ${r.coverage.hours_expected} h</div>
+            </td>
+            <td>${r.station_count}</td>
+        </tr>
+    `).join('');
+    const missing = pm10.unavailable.length
+        ? `<p class="muted small">No official PM10 data in this period for ${pm10.unavailable.map(escapeHtml).join(', ')}.</p>`
+        : '';
+    return `
+        <h3>All five cities on official monitors: PM10</h3>
+        <p class="muted small">Every city has official EEA monitors for PM10, so this table compares all five on equal terms.
+        PM10 includes PM2.5 plus coarser dust, so the values are higher than PM2.5 and the two tables are not directly comparable.</p>
+        <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>#</th><th>City</th><th>Average PM10</th><th>Coverage</th><th>Stations</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+        </table>
+        </div>
+        ${missing}
     `;
 }
 

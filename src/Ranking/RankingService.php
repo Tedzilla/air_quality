@@ -100,12 +100,50 @@ final class RankingService
             ),
             'coverage_threshold_percent' => Config::COVERAGE_THRESHOLD * 100,
             'unavailable' => $unavailable,
+            'pm10' => $this->pm10($from, $toExclusive, $expectedHours),
             'data_window' => [
                 'from' => $window['from'],
                 'to' => $window['to'],
                 'samples' => $window['samples'],
             ],
             'last_updated' => $this->database->meta('last_ingest_at'),
+        ];
+    }
+
+    /**
+     * Second ranking by PM10. Every tracked city has EEA reference monitors for PM10, so this compares
+     * all cities on official data, unlike PM2.5 where Plovdiv and Burgas only have low-cost sensors.
+     *
+     * @return array<string, mixed>
+     */
+    private function pm10(string $from, string $toExclusive, int $expectedHours): array
+    {
+        $ranking = array_map(static function (array $row) use ($expectedHours): array {
+            $percent = min(100.0, round($row['hours_covered'] / $expectedHours * 100, 1));
+
+            return [
+                'city' => $row['city'],
+                'average_pm10' => $row['average_pm10'],
+                'sample_count' => $row['sample_count'],
+                'station_count' => $row['station_count'],
+                'coverage' => [
+                    'hours_expected' => $expectedHours,
+                    'hours_covered' => $row['hours_covered'],
+                    'percent' => $percent,
+                    'complete' => $percent >= Config::COVERAGE_THRESHOLD * 100,
+                ],
+            ];
+        }, $this->database->pm10Ranking($from, $toExclusive));
+
+        $ranked = array_column($ranking, 'city');
+
+        return [
+            'pollutant' => Config::PM10_POLLUTANT,
+            'unit' => 'µg/m³',
+            'basis' => 'EEA reference monitors only, available in every city. Use it to compare all cities on official data.',
+            'cleanest' => $ranking[0] ?? null,
+            'ranking' => $ranking,
+            'unavailable' => array_values(array_diff(Config::CITIES, $ranked)),
         ];
     }
 
@@ -119,6 +157,7 @@ final class RankingService
             'pollutant' => Config::POLLUTANT,
             'unit' => 'µg/m³',
             'source' => 'European Environment Agency air quality download service',
+            'secondary_pollutant' => Config::PM10_POLLUTANT . ' (EEA reference monitors only, all cities)',
             'source_priority' => Config::SOURCES,
             'enabled_sources' => $this->enabledSources,
             'fallback_rule' => 'A fallback source fills missing hours for a city when the sources ranked above it cover less than '

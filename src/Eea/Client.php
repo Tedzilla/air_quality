@@ -17,11 +17,12 @@ final class Client
         \DateTimeImmutable $from,
         \DateTimeImmutable $to,
         string $destinationZip,
+        string $pollutant = Config::POLLUTANT,
     ): int {
         $body = [
             'countries' => [Config::COUNTRY],
             'cities' => [$city],
-            'pollutants' => [Config::POLLUTANT],
+            'pollutants' => [$pollutant],
             'dataset' => Config::EEA_DATASET_UTD,
             'dateTimeStart' => $from->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
             'dateTimeEnd' => $to->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),

@@ -13,9 +13,11 @@ final class ParquetReader
     }
 
     /**
-     * @return list<array{sampling_point: string, observed_at: string, pm25: float}>
+     * Valid hourly values of whichever pollutant the parquet files contain.
+     *
+     * @return list<array{sampling_point: string, observed_at: string, value: float}>
      */
-    public function extractHourlyPm25(string $parquetDir, string $csvPath): array
+    public function extractHourly(string $parquetDir, string $csvPath): array
     {
         $files = $this->listParquetFiles($parquetDir);
         if ($files === []) {
@@ -33,7 +35,7 @@ COPY (
     SELECT
         Samplingpoint AS sampling_point,
         strftime("Start", '%Y-%m-%dT%H:%M:%S') AS observed_at,
-        CAST(Value AS DOUBLE) AS pm25
+        CAST(Value AS DOUBLE) AS value
     FROM read_parquet([{$listSql}])
     WHERE Validity IN (1, 2, 3)
       AND Value IS NOT NULL
@@ -62,7 +64,7 @@ SQL;
             $rows[] = [
                 'sampling_point' => (string) $data[0],
                 'observed_at' => (string) $data[1],
-                'pm25' => (float) $data[2],
+                'value' => (float) $data[2],
             ];
         }
         fclose($handle);

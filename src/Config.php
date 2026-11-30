@@ -11,6 +11,11 @@ final class Config
 
     public const COUNTRY = 'BG';
     public const POLLUTANT = 'PM2.5';
+    /**
+     * Official PM2.5 monitors exist only in some cities, but every tracked city has official PM10 monitors.
+     * PM10 is stored as a second metric so all cities can be compared on reference data.
+     */
+    public const PM10_POLLUTANT = 'PM10';
     public const HISTORY_MONTHS = 6;
     public const EEA_DATASET_UTD = 1;
 

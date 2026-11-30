@@ -69,6 +69,12 @@ final class Ingestor
                 $eea = ['stations' => 0, 'samples' => 0, 'note' => $e->getMessage()];
             }
 
+            try {
+                $pm10 = $this->ingestCityPm10($city, $from, $to, $work);
+            } catch (\Throwable $e) {
+                $pm10 = ['stations' => 0, 'samples' => 0, 'note' => $e->getMessage()];
+            }
+
             $cityId = $this->database->cityId($city);
             $eeaCoverage = $this->coverage($cityId, $from, $coverageTo, ['eea']);
             $entry = ['eea' => $eea + ['coverage_percent' => $eeaCoverage['percent']]];
@@ -84,6 +90,7 @@ final class Ingestor
             }
 
             $entry['coverage'] = $this->coverage($cityId, $from, $coverageTo);
+            $entry['eea_pm10'] = $pm10;
             $summary['cities'][$city] = $entry;
         }
 
@@ -102,23 +109,9 @@ final class Ingestor
         \DateTimeImmutable $to,
         string $work,
     ): array {
-        $cityDir = $work . '/' . preg_replace('/[^A-Za-z]/', '', $city);
-        $this->resetDir($cityDir);
-        $zipPath = $cityDir . '/download.zip';
-
-        $bytes = $this->client->downloadCityParquetZip($city, $from, $to, $zipPath);
-        if ($bytes < 64) {
-            return ['stations' => 0, 'samples' => 0, 'note' => 'EEA returned an empty file'];
-        }
-
-        $extractDir = $cityDir . '/parquet';
-        mkdir($extractDir, 0775, true);
-        $this->unzip($zipPath, $extractDir);
-
-        $csvPath = $cityDir . '/measurements.csv';
-        $rows = $this->parquetReader->extractHourlyPm25($extractDir, $csvPath);
+        $rows = $this->downloadEea($city, Config::POLLUTANT, $from, $to, $work);
         if ($rows === []) {
-            return ['stations' => 0, 'samples' => 0, 'note' => 'No valid hourly PM2.5 rows'];
+            return ['stations' => 0, 'samples' => 0, 'note' => 'EEA has no valid hourly PM2.5 for this city'];
         }
 
         $cityId = $this->database->cityId($city);
@@ -130,12 +123,74 @@ final class Ingestor
             $this->database->replaceStation($samplingPoint, $cityId);
         }
 
-        $stored = $this->database->upsertMeasurements($cityId, $rows);
+        $stored = $this->database->upsertMeasurements($cityId, array_map(
+            static fn (array $row): array => [
+                'sampling_point' => $row['sampling_point'],
+                'observed_at' => $row['observed_at'],
+                'pm25' => $row['value'],
+            ],
+            $rows
+        ));
 
         return [
             'stations' => count($stations),
             'samples' => $stored,
         ];
+    }
+
+    /** PM10 from EEA reference monitors, the one metric every tracked city has official data for. */
+    private function ingestCityPm10(
+        string $city,
+        \DateTimeImmutable $from,
+        \DateTimeImmutable $to,
+        string $work,
+    ): array {
+        $rows = $this->downloadEea($city, Config::PM10_POLLUTANT, $from, $to, $work);
+        if ($rows === []) {
+            return ['stations' => 0, 'samples' => 0, 'note' => 'EEA has no valid hourly PM10 for this city'];
+        }
+
+        $stored = $this->database->upsertPm10($this->database->cityId($city), array_map(
+            static fn (array $row): array => [
+                'sampling_point' => $row['sampling_point'],
+                'observed_at' => $row['observed_at'],
+                'pm10' => $row['value'],
+            ],
+            $rows
+        ));
+
+        return [
+            'stations' => count(array_unique(array_column($rows, 'sampling_point'))),
+            'samples' => $stored,
+        ];
+    }
+
+    /**
+     * Downloads one city's hourly values of one pollutant from EEA and returns the valid rows.
+     *
+     * @return list<array{sampling_point: string, observed_at: string, value: float}>
+     */
+    private function downloadEea(
+        string $city,
+        string $pollutant,
+        \DateTimeImmutable $from,
+        \DateTimeImmutable $to,
+        string $work,
+    ): array {
+        $dir = $work . '/' . preg_replace('/[^A-Za-z]/', '', $city) . '-' . preg_replace('/[^A-Za-z0-9]/', '', $pollutant);
+        $this->resetDir($dir);
+        $zipPath = $dir . '/download.zip';
+
+        $bytes = $this->client->downloadCityParquetZip($city, $from, $to, $zipPath, $pollutant);
+        if ($bytes < 64) {
+            return [];
+        }
+
+        $extractDir = $dir . '/parquet';
+        mkdir($extractDir, 0775, true);
+        $this->unzip($zipPath, $extractDir);
+
+        return $this->parquetReader->extractHourly($extractDir, $dir . '/measurements.csv');
     }
 
     /**
