@@ -1,7 +1,7 @@
 /data/
 /tmp/
 *.sqlite
-*.sqlite-journal
+*.sqlite-*
 .DS_Store
 
 # Claude Code local settings
