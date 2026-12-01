@@ -4,6 +4,8 @@ A small PHP web service and UI that answers: **which Bulgarian city had the clea
 
 Official PM2.5 monitors exist only in Sofia, Varna and Ruse. The app therefore also ranks all five cities by **PM10**, which official monitors measure in every city. See [PM10: comparing all five cities on official data](#pm10-comparing-all-five-cities-on-official-data).
 
+For a walkthrough of how data flows from the sources to the answer, see [How it works](docs/how-it-works.md).
+
 ## Run
 
 ```bash
