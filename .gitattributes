@@ -1,0 +1,10 @@
+# Keep LF line endings on every platform. On Windows, core.autocrlf=true would otherwise check out
+# docker/entrypoint.sh with CRLF, and the container fails with
+# "exec /app/docker/entrypoint.sh: no such file or directory" (the shebang becomes "/bin/sh\r").
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
+*.parquet binary
+*.zip binary

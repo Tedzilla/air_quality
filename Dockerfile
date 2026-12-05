@@ -27,7 +27,8 @@ CMD ["vendor/bin/phpunit"]
 # Runtime image (default target): no Composer, no dev dependencies.
 FROM base AS app
 COPY . /app
-RUN chmod +x /app/docker/entrypoint.sh
+# Strip CRLF line endings in case the repo was checked out on Windows without .gitattributes applied.
+RUN sed -i 's/\r$//' /app/docker/entrypoint.sh && chmod +x /app/docker/entrypoint.sh
 
 VOLUME ["/var/lib/air_quality"]
 EXPOSE 8080
