@@ -82,6 +82,11 @@ final class IngestResilienceTest extends TestCase
         }
         self::assertSame(24, $this->storedRows());
 
+        // The run counts as failed: the error is recorded and the last success time is kept.
+        self::assertStringContainsString('EEA download failed for every city', $summary['error']);
+        self::assertStringContainsString($note, (string) $this->database()->meta('last_ingest_error'));
+        self::assertSame('2026-08-03T00:00:00+00:00', $this->database()->meta('last_ingest_at'));
+
         $result = (new RankingService($this->database()))->rank($this->yesterday, $this->yesterday);
         self::assertSame('Sofia', $result['cleanest']['city']);
         self::assertSame(11.0, $result['cleanest']['average_pm25']);
@@ -158,6 +163,7 @@ final class IngestResilienceTest extends TestCase
 
         // The fake answers every city and pollutant with the same file, so the station ends up assigned
         // to the last city processed (Ruse).
+        $this->database()->setMeta('last_ingest_error', 'an earlier failure');
         $summary = $this->ingest($this->eeaBase('zip', ['FAKE_EEA_ZIP' => $this->dataDir . '/fixture/data.zip']));
 
         self::assertSame(['stations' => 1, 'samples' => 2], array_intersect_key(
@@ -168,6 +174,11 @@ final class IngestResilienceTest extends TestCase
 
         $result = (new RankingService($this->database()))->rank($this->yesterday, $this->yesterday);
         self::assertSame(11.0, $result['pm10']['cleanest']['average_pm10']);
+
+        // A successful run clears an earlier error and records its time.
+        self::assertArrayNotHasKey('error', $summary);
+        self::assertSame('', $this->database()->meta('last_ingest_error'));
+        self::assertNotSame('2026-08-03T00:00:00+00:00', $this->database()->meta('last_ingest_at'));
     }
 
     public function testConcurrentIngestIsRefused(): void

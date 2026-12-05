@@ -78,6 +78,35 @@ final class ApiTest extends TestCase
         self::assertStringContainsString($message, $data['error']);
     }
 
+    public function testRankingGets503WithRetryAfterUntilADownloadHasCompleted(): void
+    {
+        $this->database()->pdo()->exec("DELETE FROM meta WHERE key = 'last_ingest_at'");
+
+        $response = $this->server->get('/api/ranking?from=2026-08-01&to=2026-08-02');
+        $data = $this->json($response);
+
+        self::assertSame(503, $response['status']);
+        self::assertSame('60', $response['headers']['retry-after'] ?? null);
+        self::assertStringContainsString('No data download has completed yet', $data['error']);
+    }
+
+    public function testHealthReportsTheIngestState(): void
+    {
+        // The seeded "last download" is months old, so the data counts as stale.
+        $response = $this->server->get('/health');
+        $data = $this->json($response);
+
+        self::assertSame(503, $response['status']);
+        self::assertSame('stale', $data['status']);
+        self::assertFalse($data['checks']['ingest_running']);
+
+        $this->database()->setMeta('last_ingest_at', gmdate(DATE_ATOM));
+        $response = $this->server->get('/health');
+
+        self::assertSame(200, $response['status']);
+        self::assertSame('ok', $this->json($response)['status']);
+    }
+
     public function testUnknownEndpointGets404(): void
     {
         $response = $this->server->get('/api/nope');

@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace AirQuality\Http;
 
+use AirQuality\Ingest\IngestStatus;
+use AirQuality\Ranking\DataNotReadyException;
 use AirQuality\Ranking\RankingException;
 use AirQuality\Ranking\RankingService;
 
 final class Application
 {
-    public function __construct(private readonly RankingService $ranking)
-    {
+    public function __construct(
+        private readonly RankingService $ranking,
+        private readonly IngestStatus $ingest,
+    ) {
     }
 
     public function handle(string $method, string $path, array $query): void
@@ -19,6 +23,12 @@ final class Application
 
         if ($method === 'GET' && $path === '/') {
             $this->renderHome();
+            return;
+        }
+
+        if ($method === 'GET' && $path === '/health') {
+            $health = $this->ingest->health();
+            $this->json($health['http_status'], $health['body']);
             return;
         }
 
@@ -35,11 +45,13 @@ final class Application
                 ));
             } catch (RankingException $e) {
                 $this->json(400, ['error' => $e->getMessage()]);
+            } catch (DataNotReadyException $e) {
+                $this->json(503, ['error' => $e->getMessage()], ['Retry-After' => '60']);
             }
             return;
         }
 
-        $this->json(404, ['error' => 'Unknown endpoint. Use GET /api/ranking?from=YYYY-MM-DD&to=YYYY-MM-DD or GET /api/status.']);
+        $this->json(404, ['error' => 'Unknown endpoint. Use GET /api/ranking?from=YYYY-MM-DD&to=YYYY-MM-DD, GET /api/status or GET /health.']);
     }
 
     private function renderHome(): void
@@ -55,10 +67,14 @@ final class Application
         require dirname(__DIR__, 2) . '/templates/home.php';
     }
 
-    private function json(int $status, array $payload): void
+    /** @param array<string, string> $headers */
+    private function json(int $status, array $payload, array $headers = []): void
     {
         http_response_code($status);
         header('Content-Type: application/json; charset=UTF-8');
+        foreach ($headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     }
 }

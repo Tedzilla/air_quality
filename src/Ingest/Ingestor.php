@@ -24,8 +24,7 @@ final class Ingestor
 
     public function run(): array
     {
-        $lockPath = $this->config->dataDir . '/ingest.lock';
-        $lock = fopen($lockPath, 'c');
+        $lock = fopen($this->config->ingestLockPath(), 'c');
         if ($lock === false) {
             throw new \RuntimeException('Cannot open ingest lock file');
         }
@@ -57,6 +56,7 @@ final class Ingestor
             'cities' => [],
         ];
 
+        $this->database->setMeta('last_ingest_attempt_at', $now->format(DATE_ATOM));
         $this->database->pruneOlderThan($from->format('Y-m-d') . 'T00:00:00');
 
         // Coverage is measured over whole hours that have already ended.
@@ -66,7 +66,7 @@ final class Ingestor
             try {
                 $eea = $this->ingestCity($city, $from, $to, $work);
             } catch (\Throwable $e) {
-                $eea = ['stations' => 0, 'samples' => 0, 'note' => $e->getMessage()];
+                $eea = ['stations' => 0, 'samples' => 0, 'failed' => true, 'note' => $e->getMessage()];
             }
 
             try {
@@ -92,6 +92,18 @@ final class Ingestor
             $entry['coverage'] = $this->coverage($cityId, $from, $coverageTo);
             $entry['eea_pm10'] = $pm10;
             $summary['cities'][$city] = $entry;
+        }
+
+        // EEA is the primary source. If its download failed for every city, the run failed: record the
+        // error and keep last_ingest_at at the previous success, so /health can see the data ageing.
+        // Cities where EEA simply has no data (Plovdiv, Burgas) are not failures.
+        $eeaFailures = array_filter($summary['cities'], static fn (array $c): bool => !empty($c['eea']['failed']));
+        if (count($eeaFailures) === count(Config::CITIES)) {
+            $summary['error'] = 'EEA download failed for every city: ' . reset($eeaFailures)['eea']['note'];
+            $this->database->setMeta('last_ingest_error', $summary['error']);
+            $this->database->setMeta('last_ingest_summary', json_encode($summary, JSON_THROW_ON_ERROR));
+
+            return $summary;
         }
 
         $this->database->setMeta('last_ingest_at', $now->format(DATE_ATOM));

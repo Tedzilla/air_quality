@@ -144,6 +144,18 @@
         <button type="submit" id="submit">Show ranking</button>
     </form>
 
+    <?php if (empty($status['initial_ingest_complete'])): ?>
+        <div class="error">
+            <?php if (!empty($status['ingest_running'])): ?>
+                Air-quality data is being downloaded for the first time. This takes a few minutes;
+                reload the page when it has finished.
+            <?php else: ?>
+                No data download has completed yet<?= !empty($status['last_ingest_error']) ? ': ' . htmlspecialchars($status['last_ingest_error']) : '' ?>.
+                It will be retried automatically.
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
     <p class="meta" id="status-line">
         <?php if (!empty($status['data_window'])): ?>
             Local history: <?= htmlspecialchars($status['data_window']['from']) ?>

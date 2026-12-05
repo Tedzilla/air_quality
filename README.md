@@ -28,12 +28,32 @@ User requests only read the local SQLite database; they never call a third party
 
 - `GET /api/ranking?from=YYYY-MM-DD&to=YYYY-MM-DD` — cleanest city by PM2.5, ranking, coverage and confidence per city, and a `pm10` block with the PM10 ranking of all cities
 - `GET /api/status` — stored data window, sources and last download
+- `GET /health` — service health for monitoring (see below)
 
 ```bash
 curl 'http://localhost:8000/api/ranking?from=2026-08-01&to=2026-08-31'
 ```
 
 Invalid dates, `from` after `to`, future dates and periods outside the stored window return `400` with an explanation.
+
+Until the first data download has completed, `/api/ranking` returns `503` with a `Retry-After: 60` header and the UI shows a "data is being downloaded" notice. A half-filled database would otherwise name the wrong city as cleanest. Later refreshes do not block requests: they only add or update rows, so the previous data stays available.
+
+### Health check
+
+`GET /health` returns `200` when the service can answer and `503` when it cannot:
+
+| `status` | HTTP | Meaning |
+|---|---|---|
+| `ok` | 200 | The last download succeeded and is recent |
+| `degraded` | 200 | The last download failed, but the stored data is recent enough to keep serving |
+| `starting` | 503 | The first download is still running |
+| `failing` | 503 | No download has completed yet and none is running |
+| `stale` | 503 | No successful download for more than 2 × `REFRESH_HOURS` + 1 hours (13 h by default) |
+| `unhealthy` | 503 | The database cannot be read |
+
+"Is a download running" is read from the ingest lock (`flock`), not from a database flag. The OS releases the lock when the process exits, even after a crash, so the status cannot get stuck on "running".
+
+A download run counts as failed when the EEA download fails for every city. Cities where EEA simply has no data (Plovdiv, Burgas) are not failures, and a failing fallback source only affects its own city. A failed run records `last_ingest_error` and keeps `last_ingest_at` at the previous success, so the data's age keeps growing until `/health` reports `stale`.
 
 ## Data sources
 

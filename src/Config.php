@@ -102,6 +102,11 @@ final class Config
         return $this->dataDir . '/air_quality.sqlite';
     }
 
+    public function ingestLockPath(): string
+    {
+        return $this->dataDir . '/ingest.lock';
+    }
+
     public function workDir(): string
     {
         return $this->dataDir . '/work';

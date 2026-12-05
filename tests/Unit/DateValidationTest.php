@@ -6,7 +6,6 @@ namespace AirQuality\Tests\Unit;
 
 use AirQuality\Ranking\RankingException;
 use AirQuality\Ranking\RankingService;
-use AirQuality\Storage\Database;
 use AirQuality\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -49,22 +48,6 @@ final class DateValidationTest extends TestCase
         $this->expectExceptionMessage('Dates cannot be in the future.');
 
         (new RankingService($this->database()))->rank('2026-08-01', $tomorrow);
-    }
-
-    public function testEmptyDatabaseExplainsThatDataIsStillDownloading(): void
-    {
-        $this->dataDir .= '-empty';
-        $emptyDatabase = new Database($this->config());
-
-        try {
-            $this->expectException(RankingException::class);
-            $this->expectExceptionMessage('No local air-quality data yet');
-
-            (new RankingService($emptyDatabase))->rank('2026-08-01', '2026-08-02');
-        } finally {
-            self::removeDir($this->dataDir);
-            $this->dataDir = substr($this->dataDir, 0, -strlen('-empty'));
-        }
     }
 
     public function testPeriodPartlyOutsideHistoryIsAccepted(): void

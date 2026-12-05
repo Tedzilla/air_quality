@@ -45,6 +45,17 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * Stored data always comes from a completed ingest, so seeding marks one as done. Tests of the
+     * "no download completed yet" state delete this meta key.
+     */
+    private function markIngested(): void
+    {
+        if ($this->database()->meta('last_ingest_at') === null) {
+            $this->database()->setMeta('last_ingest_at', '2026-08-03T00:00:00+00:00');
+        }
+    }
+
+    /**
      * Stores $hours consecutive hourly samples for one station, starting at $from (UTC).
      * $value is a constant or a function of the hour index.
      */
@@ -71,6 +82,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
             ];
         }
         $db->upsertMeasurements($cityId, $rows, $source);
+        $this->markIngested();
     }
 
     protected function seedPm10(string $city, string $samplingPoint, string $from, int $hours, float $value): void
@@ -86,6 +98,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
             ];
         }
         $db->upsertPm10($db->cityId($city), $rows);
+        $this->markIngested();
     }
 
     protected static function removeDir(string $dir): void

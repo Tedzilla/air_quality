@@ -53,6 +53,7 @@ Other columns mark samples removed by the outlier filter (`excluded`). The `stat
 - **OpenAQ** and **sensor.community** fetch only the hours after the last stored one for each sensor, because they are slow.
 - Every run **deletes data older than 6 months**, so the database always holds the window the assignment requires.
 - If a source is down or returns bad data, the error is recorded and the stored data is left untouched. The app keeps answering from what it already has.
+- Until the **first** download has completed, the ranking is refused with `503` and the UI says the data is still downloading, because a half-filled database would give a wrong answer. `GET /health` reports the state (`starting`, `ok`, `degraded`, `stale`, ...).
 
 User requests never call any external source. They read only the local database.
 

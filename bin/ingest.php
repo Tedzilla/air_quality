@@ -33,6 +33,10 @@ try {
     );
     $summary = $ingestor->run();
     fwrite(STDOUT, json_encode($summary, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+    if (isset($summary['error'])) {
+        fwrite(STDERR, 'Ingest failed: ' . $summary['error'] . PHP_EOL);
+        exit(1);
+    }
 } catch (Throwable $e) {
     $database->setMeta('last_ingest_error', $e->getMessage());
     fwrite(STDERR, 'Ingest failed: ' . $e->getMessage() . PHP_EOL);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AirQuality\Ranking;
 
 use AirQuality\Config;
+use AirQuality\Ingest\IngestStatus;
 use AirQuality\Storage\Database;
 
 final class RankingService
@@ -13,6 +14,7 @@ final class RankingService
         private readonly Database $database,
         /** @var list<string> */
         private readonly array $enabledSources = ['eea'],
+        private readonly ?IngestStatus $ingest = null,
     ) {
     }
 
@@ -33,9 +35,20 @@ final class RankingService
             throw new RankingException('Dates cannot be in the future.');
         }
 
+        // Until one download has completed, the database may hold only some cities, and a ranking
+        // would name the wrong city as cleanest.
+        if ($this->database->meta('last_ingest_at') === null) {
+            if ($this->ingest?->isRunning()) {
+                throw new DataNotReadyException('The initial data download is still running. Try again in a few minutes.');
+            }
+            $error = $this->database->meta('last_ingest_error');
+            throw new DataNotReadyException('No data download has completed yet.'
+                . ($error ? ' Last error: ' . $error : ' It will be retried automatically.'));
+        }
+
         $window = $this->database->dataWindow();
         if ($window === null) {
-            throw new RankingException('No local air-quality data yet. Wait for the first EEA download to finish.');
+            throw new DataNotReadyException('No air-quality data is stored yet.');
         }
 
         $windowFrom = new \DateTimeImmutable($window['from'], new \DateTimeZone('UTC'));
@@ -166,6 +179,8 @@ final class RankingService
             'data_window' => $this->database->dataWindow(),
             'last_updated' => $this->database->meta('last_ingest_at'),
             'last_ingest_error' => $this->database->meta('last_ingest_error') ?: null,
+            'initial_ingest_complete' => $this->database->meta('last_ingest_at') !== null,
+            'ingest_running' => $this->ingest?->isRunning() ?? false,
             'last_ingest_summary' => $this->decodeSummary($this->database->meta('last_ingest_summary')),
         ];
     }

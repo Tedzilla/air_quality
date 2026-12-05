@@ -45,7 +45,7 @@ final class PhpServer
     }
 
     /**
-     * @return array{status: int, body: string, content_type: string}
+     * @return array{status: int, body: string, content_type: string, headers: array<string, string>}
      */
     public function get(string $path): array
     {
@@ -54,14 +54,20 @@ final class PhpServer
         $headers = $http_response_header ?? [];
 
         preg_match('#^HTTP/\S+ (\d{3})#', $headers[0] ?? '', $match);
-        $contentType = '';
-        foreach ($headers as $header) {
-            if (stripos($header, 'Content-Type:') === 0) {
-                $contentType = trim(substr($header, 13));
+        $named = [];
+        foreach (array_slice($headers, 1) as $header) {
+            if (str_contains($header, ':')) {
+                [$name, $value] = explode(':', $header, 2);
+                $named[strtolower(trim($name))] = trim($value);
             }
         }
 
-        return ['status' => (int) ($match[1] ?? 0), 'body' => (string) $body, 'content_type' => $contentType];
+        return [
+            'status' => (int) ($match[1] ?? 0),
+            'body' => (string) $body,
+            'content_type' => $named['content-type'] ?? '',
+            'headers' => $named,
+        ];
     }
 
     public function stop(): void
